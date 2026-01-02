@@ -143,14 +143,14 @@ public:
 
         FDeathInfo& DeathInfo = PlayerState->DeathInfo;
 
-        DeathInfo.bDBNO = Pawn->bWasDBNOOnDeath;
+        DeathInfo.bDBNO = false;
         DeathInfo.DeathLocation = Pawn->K2_GetActorLocation();
         DeathInfo.DeathTags = Pawn->DeathTags;
         DeathInfo.Downer = KillerState ? KillerState : nullptr;
         AFortPawn* KillerPawn = KillerState ? KillerState->GetCurrentPawn() : nullptr;
         DeathInfo.Distance = (KillerPawn && Pawn) ? KillerPawn->GetDistanceTo(Pawn) : 0.f;
         DeathInfo.FinisherOrDowner = KillerState ? KillerState : nullptr;
-        DeathInfo.DeathCause = PlayerState->ToDeathCause(DeathInfo.DeathTags, DeathInfo.bDBNO);
+        DeathInfo.DeathCause = PlayerState->ToDeathCause(DeathInfo.DeathTags, DeathInfo,false);
         DeathInfo.bInitialized = true;
         PlayerState->OnRep_DeathInfo();
 
@@ -376,19 +376,31 @@ public:
         }
     }
 
-  void LookAt(AActor* Actor)
+ void LookAt(AActor* Actor)
     {
         if (!Pawn || !PC || !Actor) return;
 
-        // 1. Kopf-Position des Gegners finden
+        // Wir holen die exakte Kopf-Position (Socket "head")
         FVector TargetLoc = Actor->K2_GetActorLocation(); 
         if (Actor->IsA(AFortPawn::StaticClass())) {
             auto Mesh = ((AFortPawn*)Actor)->Mesh;
             if (Mesh) {
-                // 'head' ist der Name des Knochens im Fortnite-Modell
+                // Zielt direkt auf den Kopf-Knochen
                 TargetLoc = Mesh->GetSocketLocation(UKismetStringLibrary::Conv_StringToName(L"head"));
             }
         }
+
+        // Berechnet die perfekte Drehung zum Ziel
+        FRotator LookRot = UKismetMathLibrary::FindLookAtRotation(Pawn->K2_GetActorLocation(), TargetLoc);
+        
+        // Zwingt den Bot, sofort dorthin zu schauen (Instant Aim)
+        PC->SetControlRotation(LookRot);
+        
+        // Damit die Engine weiß, dass der Bot dieses Ziel fokussiert
+        if (PC->GetFocusActor() != Actor) {
+            PC->K2_SetFocus(Actor);
+        }
+    }
 
         // 2. Berechnung der exakten Drehung
         FRotator LookRot = UKismetMathLibrary::FindLookAtRotation(Pawn->K2_GetActorLocation(), TargetLoc);
@@ -798,17 +810,33 @@ public:
 
     void __fastcall GiveLategameLoadout()
     {
-        if (UFortItemDefinition* AssaultRifleDef = Inventory::LoadWeapon(Assault_rifle))
-        {
-            GiveItemBot(AssaultRifleDef, 1, Looting::GetClipSize(AssaultRifleDef));
+        // 1. Schild beim Spawn auf 100 setzen
+        if (Pawn) {
+            Pawn->SetMaxShield(100.0f);
+            Pawn->SetShield(100.0f);
+        }
 
-            if (auto* RangedDef = (UFortWeaponRangedItemDefinition*)AssaultRifleDef)
+        // 2. Goldene Scar festlegen
+        static auto ScarDef = StaticLoadObject<UFortWeaponItemDefinition>("/Game/Athena/Items/Weapons/WID_Assault_Auto_Athena_SR_Ore_T05.WID_Assault_Auto_Athena_SR_Ore_T05");
+        
+        if (ScarDef)
+        {
+            // Waffe geben (1 Stück, volles Magazin)
+            GiveItemBot(ScarDef, 1, 30); 
+
+            // Munition geben (500 Schuss Medium Ammo)
+            if (auto* RangedDef = (UFortWeaponRangedItemDefinition*)ScarDef)
             {
                 UFortWorldItemDefinition* AmmoDef = RangedDef->GetAmmoWorldItemDefinition_BP();
                 if (AmmoDef)
-                    GiveItemBot(AmmoDef, 200, 0);
+                    GiveItemBot(AmmoDef, 500, 0); 
             }
         }
+
+        // 3. Baumaterial (Holz) geben
+        static UFortItemDefinition* WoodDef = StaticLoadObject<UFortItemDefinition>("/Game/Items/ResourcePickups/WoodItemData.WoodItemData");
+        if (WoodDef) GiveItemBot(WoodDef, 500, 0);
+    }
 
         if (UFortItemDefinition* ShotGunDef = Inventory::LoadWeapon(Shotgun))
         {
@@ -1411,7 +1439,7 @@ namespace PlayerBots {
         bot->Pawn->SetMaxHealth(100);
         bot->Pawn->SetHealth(100);
         bot->Pawn->SetMaxShield(100);
-        bot->Pawn->SetShield(0);
+        bot->Pawn->SetShield(100);
 
         bot->BotState = StartingState;
 
