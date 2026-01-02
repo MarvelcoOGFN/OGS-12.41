@@ -376,18 +376,42 @@ public:
         }
     }
 
-    void LookAt(AActor* Actor)
+  void LookAt(AActor* Actor)
     {
-        if (!Pawn || PC->GetFocusActor() == Actor)
-            return;
+        if (!Pawn || !PC || !Actor) return;
 
-        if (!Actor)
-        {
-            PC->K2_ClearFocus();
-            return;
+        // 1. Kopf-Position des Gegners finden
+        FVector TargetLoc = Actor->K2_GetActorLocation(); 
+        if (Actor->IsA(AFortPawn::StaticClass())) {
+            auto Mesh = ((AFortPawn*)Actor)->Mesh;
+            if (Mesh) {
+                // 'head' ist der Name des Knochens im Fortnite-Modell
+                TargetLoc = Mesh->GetSocketLocation(UKismetStringLibrary::Conv_StringToName(L"head"));
+            }
         }
 
-        PC->K2_SetFocus(Actor);
+        // 2. Berechnung der exakten Drehung
+        FRotator LookRot = UKismetMathLibrary::FindLookAtRotation(Pawn->K2_GetActorLocation(), TargetLoc);
+        
+        // 3. Den Bot zwingen, sofort auf den Kopf zu schauen (Aimbot)
+        PC->SetControlRotation(LookRot);
+        
+        // 4. Den Fokus setzen, damit die KI weiß, wen sie angreift
+        if (PC->GetFocusActor() != Actor) {
+            PC->K2_SetFocus(Actor);
+        }
+    }
+
+        // 2. Berechnung der exakten Drehung
+        FRotator LookRot = UKismetMathLibrary::FindLookAtRotation(Pawn->K2_GetActorLocation(), TargetLoc);
+        
+        // 3. Den Bot zwingen, sofort auf den Kopf zu schauen (Aimbot)
+        PC->SetControlRotation(LookRot);
+        
+        // 4. Den Fokus setzen, damit die KI weiß, wen sie angreift
+        if (PC->GetFocusActor() != Actor) {
+            PC->K2_SetFocus(Actor);
+        }
     }
 
     bool IsPickaxeEquiped() {
